@@ -1,0 +1,28 @@
+name: bench-render
+on: workflow_dispatch
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup
+        run: |
+          T0=$(date +%s)
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null 2>&1
+          pip install -q playwright
+          python3 -m playwright install --with-deps chromium > /dev/null 2>&1
+          echo "setup_detik=$(( $(date +%s) - T0 ))"
+          nproc; grep -m1 "model name" /proc/cpuinfo; free -m | head -2
+      - name: Render
+        run: |
+          mkdir -p kerja && tar xzf paket-render-tes.tar.gz -C kerja && cd kerja
+          python3 -c "import os; s=open('render_ib.py').read().replace('/data/motorola',os.getcwd()).replace('executable_path=\"/usr/bin/chromium\", ',''); open('render_ib.py','w').write(s)"
+          mkdir -p frames
+          R0=$(date +%s)
+          for w in 0 1 2; do python3 render_ib.py $w 3 > r$w.log 2>&1 & done; wait
+          R1=$(date +%s)
+          echo "render_detik=$((R1-R0))"
+          echo "frame=$(ls frames | wc -l)"; head -20 r0.log
+          ffmpeg -y -v error -framerate 24 -i frames/f%04d.jpg -i mix_final.mp3 -c:v libx264 -pix_fmt yuv420p -r 24 -c:a aac -b:a 160k -shortest ../hasil.mp4
+          echo "encode_detik=$(( $(date +%s) - R1 ))"
+          ffprobe -v error -show_entries format=duration,size -of csv=p=0 ../hasil.mp4
