@@ -11,10 +11,8 @@ jobs:
       - name: Unduh llama.cpp dan model
         run: |
           set -e
-          URL=$(curl -s https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | python3 -c "import sys,json; d=json.load(sys.stdin); print([a['browser_download_url'] for a in d['assets'] if a['name'].endswith('bin-ubuntu-x64.zip')][0])")
-          echo "llama.cpp: $URL"
-          curl -L -sS -o llama.zip "$URL"
-          unzip -q llama.zip
+          curl -L -sS -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b13513/llama-b13513-bin-ubuntu-x64.tar.gz
+          tar xzf llama.tar.gz
           ls
           time curl -L -sS -o model.gguf https://huggingface.co/PeterPetir/Qwen3.5-4B-DeepSeek-Distill-Uncensored-Q4KM-GGUF/resolve/main/Qwen3.5-4B-DeepSeek-Distill-Uncensored-Q4_K_M.gguf
           ls -lh model.gguf
