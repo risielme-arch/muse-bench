@@ -1,0 +1,43 @@
+name: distill-4b-test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Info mesin
+        run: |
+          nproc; free -h; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Unduh llama.cpp dan model
+        run: |
+          set -e
+          URL=$(curl -s https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | python3 -c "import sys,json; d=json.load(sys.stdin); print([a['browser_download_url'] for a in d['assets'] if a['name'].endswith('bin-ubuntu-x64.zip')][0])")
+          echo "llama.cpp: $URL"
+          curl -L -sS -o llama.zip "$URL"
+          unzip -q llama.zip
+          ls
+          time curl -L -sS -o model.gguf https://huggingface.co/PeterPetir/Qwen3.5-4B-DeepSeek-Distill-Uncensored-Q4KM-GGUF/resolve/main/Qwen3.5-4B-DeepSeek-Distill-Uncensored-Q4_K_M.gguf
+          ls -lh model.gguf
+      - name: Jalankan dan tes
+        run: |
+          set -e
+          BIN=$(find . -name llama-server -type f | head -1); echo "bin: $BIN"
+          chmod +x "$BIN"
+          LD_LIBRARY_PATH=$(dirname "$BIN") "$BIN" -m model.gguf --host 127.0.0.1 --port 8082 -c 16384 -t 4 -tb 4 -np 1 -a qwen3.5-4b-deepseek-distill --jinja --reasoning off --no-ui --no-slots -ub 1024 --cache-reuse 256 -fa on > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:8082/health | grep -q '"ok"' && break; sleep 2; done
+          curl -s http://127.0.0.1:8082/health; echo
+          free -h
+          python3 - <<'PY'
+          import json,time,urllib.request
+          def chat(q):
+           d={'model':'qwen3.5-4b-deepseek-distill','messages':[{'role':'user','content':q}],'temperature':0.7,'max_tokens':200}
+           req=urllib.request.Request('http://127.0.0.1:8082/v1/chat/completions',data=json.dumps(d).encode(),headers={'Content-Type':'application/json'})
+           t=time.time()
+           with urllib.request.urlopen(req,timeout=600) as r: out=json.load(r)
+           tm=out.get('timings',{}); u=out.get('usage',{})
+           print(f"HASIL total={time.time()-t:.1f}s prompt_tps={tm.get('prompt_per_second',0):.1f} gen_tps={tm.get('predicted_per_second',0):.1f} prompt_n={u.get('prompt_tokens')} gen_n={u.get('completion_tokens')}",flush=True)
+           print((out['choices'][0]['message'].get('content') or '')[:300],flush=True)
+          chat('Ibu kota Jawa Timur apa, dan sebutkan satu makanan khasnya? Jawab singkat 2 kalimat.')
+          chat('Jelaskan kenapa langit berwarna biru, 3 kalimat.')
+          PY
+          free -h
